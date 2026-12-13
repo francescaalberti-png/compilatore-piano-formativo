@@ -710,15 +710,20 @@ function leggiPianoWord(xml){
 const STOPW=new Set(['LINGUA','DI','DEL','DELLA','DELLO','DELL','DEI','DEGLI','E','ED','LA','IL','LO','LE','I','GLI','A','AL','ALLA','PER','CON','IN','LAB','LABORATORIO','BASE','AI','ELEMENTI','CULTURA','TRADIZIONI']);
 const tok=s=>String(s||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/['’]/g,' ').split(/[^A-Z0-9]+/).filter(w=>w&&!STOPW.has(w)).map(w=>w.slice(0,6));
 const SINON={GEOSTO:['STORIA','GEOGRA'],ARTE:['STORIA ARTE','ARTE'],INFORM:['INFORM']};
-function abbina(nome,cands){const a=tok(nome);if(!a.length)return null;const A=new Set(a);
+/* diciture uniformate (indicazioni del centro) */
+const ALIAS=[[/^(LAB(ORATORIO)?\.?\s*(DI\s*)?)?TAGLIO$/i,'Servizio tecnico'],[/^(LAB(ORATORIO)?\.?\s*(DI\s*)?)?ACCONCIATURA$/i,'Servizio stilistico'],[/^CITTADINANZA$/i,'Cittadinanza attiva'],[/^(LINGUA\s+)?ITALIAN[AO]$/i,'Italiano'],[/^(LINGUA\s+)?INGLESE$/i,'Inglese']];
+function abbina(nome,cands){const al=ALIAS.find(([re])=>re.test(String(nome||'').trim()));if(al){const c=cands.find(x=>nrm(x)===nrm(al[1]));if(c)return c}
+ const a=tok(nome);if(!a.length)return null;const A=new Set(a);
  let c=cands.find(x=>nrm(x)===nrm(nome));if(c)return c;
  c=cands.filter(x=>{const b=tok(x);return b.length===a.length&&b.every(w=>A.has(w))});if(c.length===1)return c[0];
  /* Storia o Geografia nel piano vecchio → Geostoria, se nell'anno corrente c'è Geostoria */
  if(A.has('STORIA')&&A.size===1||A.has('GEOGRA')){const g=cands.find(x=>tok(x).includes('GEOSTO'));if(g)return g}
  const sub=cands.filter(x=>{const b=new Set(tok(x));return b.size&&([...A].every(w=>b.has(w))||[...b].every(w=>A.has(w)))});if(sub.length===1)return sub[0];
  return null}
+/* le A.P. vanno in coda a tutte le materie tecniche */
+const apInCoda=list=>{const ap=list.filter(m=>isAP(m.nome)),no=list.filter(m=>!isAP(m.nome));return [...no,...ap]};
 function riallineaHist(){
- if(!S.hist)return '';const nomiM=S.materie.filter(m=>m.nome).map(m=>m.nome),nomiF=S.flex.filter(f=>f.tipo).map(f=>f.tipo);
+ if(!S.hist){S.materie=apInCoda(S.materie);save();render();return ''}const nomiM=S.materie.filter(m=>m.nome).map(m=>m.nome),nomiF=S.flex.filter(f=>f.tipo).map(f=>f.tipo);
  const unite=new Set(),dubbi=new Set(),areeOk=new Set(['Competenze alfabetiche funzionali - Comunicazione','Competenza linguistica','Competenze storico-geografico-giuridiche ed economiche','Competenze matematiche, scientifiche e tecnologiche','Competenze tecnico-professionali','Competenza digitale',...S.materie.map(m=>m.area)]);
  Object.values(S.hist).forEach(h=>{if(!h||!h.mat)return;
   const mm=new Map();h.mat.forEach(m=>{const t=abbina(m.nome,nomiM);const cur=t&&S.materie.find(x=>x.nome===t);
@@ -728,7 +733,7 @@ function riallineaHist(){
   h.mat=[...mm.values()];
   const fm=new Map();(h.flex||[]).forEach(f=>{const t=abbina(f.tipo,nomiF)||f.tipo;if(nrm(t)!==nrm(f.tipo))unite.add(f.tipo+' → '+t);const o=fm.get(t);if(o)o.ore=String((+o.ore||0)+(+f.ore||0));else fm.set(t,{tipo:t,ore:f.ore})});
   h.flex=[...fm.values()]});
- save();
+ Object.values(S.hist).forEach(h=>{if(h&&h.mat)h.mat=apInCoda(h.mat)});S.materie=apInCoda(S.materie);save();render();
  return (unite.size?' Materie unite: '+[...unite].join('; ')+'.':'')+(dubbi.size?' Da controllare (non trovate tra le materie di quest’anno, restano su righe proprie): '+[...dubbi].join(', ')+'.':'')}
 async function importLegacy(buf,fname){
  const xml=await docxXml(buf,'word/document.xml');if(!xml)return false;
