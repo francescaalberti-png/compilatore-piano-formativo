@@ -514,7 +514,7 @@ async function readStudenti(f){
    competenza per classe (nessun nome di docente). */
 const nrm=s=>String(s||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Z0-9+]/g,'');
 const AREA_ST={'ALFAB.COMU.':'Competenze alfabetiche funzionali - Comunicazione','LINGUISTICA':'Competenza linguistica','STO.ECO':'Competenze storico-geografico-giuridiche ed economiche','MAT.SCIENT.':'Competenze matematiche, scientifiche e tecnologiche','DIGITALE':'Competenza digitale','TECNICAPROF.':'Competenze tecnico-professionali'};
-const FLEX_ST={ORIENTAMENTO:'Orientamento',IRC:'I.R.C.',MOTORIA:'Educazione motoria',EDUCAZIONEMOTORIA:'Educazione motoria',PREPEMONITORAGGIOSTAGE:'Preparazione e monitoraggio stage',PREPARAZIONEEMONITORAGGIOSTAGE:'Preparazione e monitoraggio stage',AFFETTIVITA:'Affettività'};
+const FLEX_ST={ORIENTAMENTO:'Orientamento',IRC:'I.R.C.',MOTORIA:'Educazione motoria',EDUCAZIONEMOTORIA:'Educazione motoria',PREPEMONITORAGGIOSTAGE:'Preparazione e monitoraggio stage',PREPARAZIONEEMONITORAGGIOSTAGE:'Preparazione e monitoraggio stage',AFFETTIVITA:'Affettività',CORSODIAFFETTIVITA:'Affettività',CORSOAFFETTIVITA:'Affettività'};
 const capW=s=>String(s||'').trim().toLowerCase().replace(/^./,c=>c.toUpperCase());
 const isAP=n=>/^A\s*[.\-_]?\s*P\b/i.test(String(n||'').trim());
 const apName=n=>String(n||'').trim().replace(/^A\s*[.\-_]?\s*P[\s.\-_–]*/i,'');
@@ -711,8 +711,8 @@ const STOPW=new Set(['LINGUA','DI','DEL','DELLA','DELLO','DELL','DEI','DEGLI','E
 const tok=s=>String(s||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/['’]/g,' ').split(/[^A-Z0-9]+/).filter(w=>w&&!STOPW.has(w)).map(w=>w.slice(0,6));
 const SINON={GEOSTO:['STORIA','GEOGRA'],ARTE:['STORIA ARTE','ARTE'],INFORM:['INFORM']};
 /* diciture uniformate (indicazioni del centro) */
-const ALIAS=[[/^(LAB(ORATORIO)?\.?\s*(DI\s*)?)?TAGLIO$/i,'Servizio tecnico'],[/^(LAB(ORATORIO)?\.?\s*(DI\s*)?)?ACCONCIATURA$/i,'Servizio stilistico'],[/^CITTADINANZA$/i,'Cittadinanza attiva'],[/^(LINGUA\s+)?ITALIAN[AO]$/i,'Italiano'],[/^(LINGUA\s+)?INGLESE$/i,'Inglese']];
-function abbina(nome,cands){const al=ALIAS.find(([re])=>re.test(String(nome||'').trim()));if(al){const c=cands.find(x=>nrm(x)===nrm(al[1]));if(c)return c}
+const ALIAS=[[/^(LAB(ORATORIO)?\.?\s*(DI\s*)?)?TAGLIO$/i,'Servizio tecnico'],[/^(LAB(ORATORIO)?\.?\s*(DI\s*)?)?ACCONCIATURA$/i,'Servizio stilistico'],[/^CITTADINANZA$/i,'Cittadinanza attiva'],[/^(LINGUA\s+)?ITALIAN[AO]$/i,'Italiano'],[/^(LINGUA\s+)?INGLESE$/i,'Inglese'],[/^(CORSO\s+(DI\s+)?)?AFFETTIVIT[AÀ]$/i,'Affettività'],[/^INFORMATICA(\s+DI\s+BASE)?(\s*[-–]?\s*(E\s+)?A\.?I\.?)?$/i,'Informatica di base - AI']];
+function abbina(nome,cands){const al=ALIAS.find(([re])=>re.test(String(nome||'').trim()));if(al){const c=cands.find(x=>nrm(x)===nrm(al[1]));return c||al[1]}
  const a=tok(nome);if(!a.length)return null;const A=new Set(a);
  let c=cands.find(x=>nrm(x)===nrm(nome));if(c)return c;
  c=cands.filter(x=>{const b=tok(x);return b.length===a.length&&b.every(w=>A.has(w))});if(c.length===1)return c[0];
