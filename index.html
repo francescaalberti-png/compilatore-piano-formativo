@@ -379,7 +379,9 @@ function buildBodyXml3(){
  const gl=m=>/^cittadinanza/i.test(m.nome)?'COMPETENZE DI CITTADINANZA':/^sicurezza/i.test(m.nome)?'COMPETENZE TECNICHE RICORSIVE':(AREAW3[m.area]||(m.area||'ALTRO').toUpperCase());
  const dig=sj.filter(m=>m.area==='Competenza digitale'),oth=sj.filter(m=>m.area!=='Competenza digitale');
  const gs={};oth.forEach(m=>{(gs[gl(m)]=gs[gl(m)]||[]).push(m)});
- const isAP=m=>/^\s*A\.?\s*P\.?(\s|–|-|$)/i.test(m.nome||'');Object.keys(gs).forEach(g=>{gs[g]=[...gs[g].filter(m=>!isAP(m)),...gs[g].filter(isAP)]});
+ const isAP=m=>/^\s*A\.?\s*P\.?(\s|–|-|$)/i.test(m.nome||'');const PRK={7:0,6:1,5:2,4:3,2:4,3:5,1:6,0:7},pres=m=>[1,2,3].reduce((a,y)=>a+((+m.h[y]||0)>0?(1<<(y-1)):0),0);
+ Object.keys(gs).forEach(g=>{const o=gs[g].map((m,i)=>({m,i,k:PRK[pres(m)]})).sort((a,b)=>a.k-b.k||a.i-b.i).map(x=>x.m);gs[g]=[...o.filter(m=>!isAP(m)),...o.filter(isAP)]});
+ dig.splice(0,dig.length,...dig.map((m,i)=>({m,i,k:PRK[pres(m)]})).sort((a,b)=>a.k-b.k||a.i-b.i).map(x=>x.m));
  const gk=[...ORD3.filter(g=>gs[g]),...Object.keys(gs).filter(g=>!ORD3.includes(g))];
  const rowS=(nm,hh)=>sub(T.ROW_S,{SN:nm,S1:cell(1,hh[1]),S2:cell(2,hh[2]),S3:cell(3,hh[3])});
  let r29=gk.map(g=>sub(T.ROW_G,{G:g})+gs[g].map(m=>rowS(m.nome,m.h)).join('')).join('');
@@ -459,6 +461,61 @@ function rowFix(r,keep){
   if(!pp||pp==='<w:pPr/>')return ps+'<w:pPr><w:keepNext/></w:pPr>';
   return ps+(/<w:pStyle [^>]*\/>/.test(pp)?pp.replace(/(<w:pStyle [^>]*\/>)/,'$1<w:keepNext/>'):pp.replace('<w:pPr>','<w:pPr><w:keepNext/>'))});
  return r}
+/* ---------- larghezze tabelle uniformi (A4, margini 1134: 9638 dxa) ---------- */
+const PW=9638,TBLPR_ORD=['tblStyle','tblpPr','tblOverlap','bidiVisual','tblStyleRowBandSize','tblStyleColBandSize','tblW','jc','tblCellSpacing','tblInd','tblBorders','shd','tblLayout','tblCellMar','tblLook','tblCaption','tblDescription','tblPrChange'];
+function xmlKids(x){const out=[];const re=/<w:(\w+)(?:\s[^>]*)?\/>|<w:(\w+)(?:\s[^>]*)?>/g;let m,i=0;
+ while((m=re.exec(x))){if(m[1]){out.push([m[1],m[0]]);continue}const n=m[2],close='</w:'+n+'>';let dep=1,j=re.lastIndex;const rr=new RegExp('<w:'+n+'(?:\\s[^>]*)?>|'+close,'g');rr.lastIndex=j;let q;
+  while((q=rr.exec(x))){if(q[0]===close){if(!--dep){j=q.index+close.length;break}}else if(!q[0].endsWith('/>'))dep++}
+  out.push([n,x.slice(m.index,j)]);re.lastIndex=j}
+ return out}
+function setTblPr(tp,w,top){
+ const inner=tp.replace(/^<w:tblPr>|<\/w:tblPr>$/g,'');let kids=xmlKids(inner).filter(k=>!['tblW','jc','tblInd','tblLayout'].includes(k[0]));
+ kids.push(['tblW','<w:tblW w:w="'+w+'" w:type="dxa"/>'],['tblLayout','<w:tblLayout w:type="fixed"/>']);
+ if(top)kids.push(['jc','<w:jc w:val="center"/>'],['tblInd','<w:tblInd w:w="0" w:type="dxa"/>']);
+ kids.sort((a,b)=>TBLPR_ORD.indexOf(a[0])-TBLPR_ORD.indexOf(b[0]));return '<w:tblPr>'+kids.map(k=>k[1]).join('')+'</w:tblPr>'}
+function newGrid(g,tb,target,top){
+ const sum=g.reduce((a,b)=>a+b,0)||1,n=g.length;
+ const txt=tb.replace(/<[^>]+>/g,'');
+ if(top&&n===2&&(tb.match(/<w:tc>/g)||[]).length<=3&&/^\s*\d+(\.\d+)?\s*[A-ZÀ-Ü]/.test(txt)&&txt.length<220)return [1134,target-1134];
+ const big=g.filter(x=>x>200);
+ if(n<=3&&Math.max(...g)/Math.min(...g)<1.35){const e=Math.floor(target/n);return g.map((x,i)=>i<n-1?e:target-e*(n-1))}
+ if(top&&n>=4){const l3=g.slice(-3);if(Math.max(...l3)/Math.min(...l3)<1.35&&l3.every(x=>x<sum/4)){const rest=g.slice(0,-3),rs=rest.reduce((a,b)=>a+b,0)||1,avail=target-3402;let acc=0;const r=rest.map((x,i)=>{const v=i<rest.length-1?Math.round(x*avail/rs):avail-acc;acc+=v;return v});return [...r,1134,1134,1134]}}
+ let acc=0;return g.map((x,i)=>{const v=i<n-1?Math.round(x*target/sum):target-acc;acc+=v;return v})}
+function fixTable(tb,target,top){
+ const gm=tb.match(/<w:tblGrid>((?:(?!<\/w:tblGrid>).)*)<\/w:tblGrid>/s);if(!gm)return tb;
+ const g=[...gm[1].matchAll(/<w:gridCol w:w="(\d+)"/g)].map(m=>+m[1]);if(!g.length)return tb;
+ const G=newGrid(g,tb,target,top);
+ let t=tb.replace(/<w:tblPr>(?:(?!<\/w:tblPr>).)*<\/w:tblPr>/s,m=>setTblPr(m,target,top));
+ t=t.replace(gm[0],'<w:tblGrid>'+G.map(x=>'<w:gridCol w:w="'+x+'"/>').join('')+'</w:tblGrid>');
+ /* celle di questo livello */
+ let out='',i=0,dep=0,col=0;const re=/<w:tbl>|<\/w:tbl>|<w:tr[ >]|<w:tc>|<w:gridBefore w:val="(\d+)"\/>/g;let m;
+ while((m=re.exec(t))){const k=m[0];
+  if(k==='<w:tbl>'){dep++;continue}if(k==='</w:tbl>'){dep--;continue}
+  if(dep!==1)continue;
+  if(k.startsWith('<w:tr')){col=0;continue}
+  if(k.startsWith('<w:gridBefore')){col+=+m[1];continue}
+  /* <w:tc> di primo livello */
+  const end=(()=>{let d=0,j=m.index;const r2=/<w:tc>|<\/w:tc>/g;r2.lastIndex=m.index;let q;while((q=r2.exec(t))){if(q[0]==='<w:tc>')d++;else if(!--d)return q.index+7}return t.length})();
+  let cell=t.slice(m.index,end);const sp=+((cell.match(/^<w:tc><w:tcPr>(?:(?!<\/w:tcPr>).)*?<w:gridSpan w:val="(\d+)"/s)||[])[1]||1);
+  const w=G.slice(col,col+sp).reduce((a,b)=>a+b,0);col+=sp;
+  if(w>0){if(/^<w:tc><w:tcPr>/.test(cell))cell=cell.replace(/^(<w:tc><w:tcPr>)(<w:tcW [^>]*\/>)?/,'$1<w:tcW w:w="'+w+'" w:type="dxa"/>');else cell=cell.replace(/^<w:tc>/,'<w:tc><w:tcPr><w:tcW w:w="'+w+'" w:type="dxa"/></w:tcPr>');
+   cell=eachTop(cell,nt=>fixTable(nt,Math.max(1000,w-216),false))}
+  out+=t.slice(i,m.index)+cell;i=end;re.lastIndex=end}
+ return out+t.slice(i)}
+function eachTop(d,fn){let out='',i=0;
+ while(true){const a=d.indexOf('<w:tbl>',i);if(a<0){out+=d.slice(i);break}
+  let dep=0,b=-1;const re=/<w:tbl>|<\/w:tbl>/g;re.lastIndex=a;let m;
+  while((m=re.exec(d))){if(m[0]==='<w:tbl>')dep++;else if(!--dep){b=m.index+8;break}}
+  if(b<0){out+=d.slice(i);break}
+  out+=d.slice(i,a)+fn(d.slice(a,b));i=b}
+ return out}
+function widthFix(d){let out='',i=0;
+ while(true){const a=d.indexOf('<w:tbl>',i);if(a<0){out+=d.slice(i);break}
+  let dep=0,b=-1;const re=/<w:tbl>|<\/w:tbl>/g;re.lastIndex=a;let m;
+  while((m=re.exec(d))){if(m[0]==='<w:tbl>')dep++;else if(!--dep){b=m.index+8;break}}
+  if(b<0){out+=d.slice(i);break}
+  out+=d.slice(i,a)+fixTable(d.slice(a,b),PW,true);i=b}
+ return out}
 function tableFix(d){
  /* tabelle di primo livello: righe non divisibili; tabelle brevi tenute unite */
  let out='',i=0;
@@ -502,7 +559,7 @@ function boxGap(d){
   return m})}
 function makeDocx(){
  const iv=(S.head.annualita||'').trim()==='IV',P=iv?TPL:TPL3;
- const doc=fontFix(P.head+boxGap(sizeFix(innerKeep(tableFix(breakFix(spacingFix(iv?buildBodyXml():buildBodyXml3()))))))+P.sect+P.tail);
+ const doc=fontFix(widthFix(P.head+boxGap(sizeFix(innerKeep(tableFix(breakFix(spacingFix(iv?buildBodyXml():buildBodyXml3()))))))+P.sect)+P.tail);
  const state='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><pf:state xmlns:pf="urn:piano-formativo:1">'+btoa(unescape(encodeURIComponent(JSON.stringify(S))))+'</pf:state>';
  const files=[['[Content_Types].xml',b64(P.parts['[Content_Types].xml'])]];
  for(const [n,d] of Object.entries(P.parts)){if(n==='[Content_Types].xml')continue;let data=b64(d);
@@ -819,7 +876,7 @@ function riallineaHist(){
   h.mat=[...mm.values()];
   const fm=new Map();(h.flex||[]).forEach(f=>{const t=abbina(f.tipo,nomiF)||f.tipo;if(nrm(t)!==nrm(f.tipo))unite.add(f.tipo+' → '+t);const o=fm.get(t);if(o)o.ore=String((+o.ore||0)+(+f.ore||0));else fm.set(t,{tipo:t,ore:f.ore})});
   h.flex=[...fm.values()]});
- Object.values(S.hist).forEach(h=>{if(h&&h.mat)h.mat=apInCoda(h.mat)});S.materie=apInCoda(S.materie);const prov=statiHist();save();render();
+ Object.values(S.hist).forEach(h=>{if(h&&h.mat)h.mat=apInCoda(h.mat)});S.materie=apInCoda(S.materie);const prov=statiHist()+codiciHist();save();render();
  return prov+(unite.size?' Materie unite: '+[...unite].join('; ')+'.':'')+(dubbi.size?' Da controllare (non trovate tra le materie di quest’anno, restano su righe proprie): '+[...dubbi].join(', ')+'.':'')}
 
 /* provenienze: i vecchi piani spesso riportano il continente (Asia 3), l'ultimo anno lo stato (Cina 3).
@@ -853,6 +910,10 @@ function boxProvPrec(){
  d.querySelectorAll('textarea').forEach(t=>{const y=+t.dataset.hy;t.value=S.hist[y].classe.paesi||'';const seg=()=>t.classList.toggle('todo',haContinenti(t.value));seg();
   t.addEventListener('input',e=>{e.stopPropagation();S.hist[y].classe.paesi=t.value;seg();save()})})}
 new MutationObserver(boxProvPrec).observe($('app'),{childList:true});
+/* codice del corso: il primo numero di ID_xxxxx/yyyyy è lo stesso in tutti gli anni del percorso, cambia solo l'ID sezione */
+function codiciHist(){const c=String(S.head.cod||'').trim();if(!c||!S.hist)return '';const yi=yIdx(),cam=[];
+ Object.keys(S.hist).map(Number).filter(y=>y!==yi).forEach(y=>{const h=S.hist[y];if(h&&String(h.cod||'').trim()!==c){if(h.cod)cam.push(ROM[y]+' anno '+h.cod);h.cod=c}});
+ return cam.length?' Codice corso uniformato a '+c+' anche per gli anni precedenti (era: '+cam.join(', ')+').':''}
 async function importLegacy(buf,fname){
  const xml=await docxXml(buf,'word/document.xml');if(!xml)return false;
  const r=leggiPianoWord(xml);const ys=Object.keys(r.out);if(!ys.length)return false;
