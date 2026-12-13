@@ -658,6 +658,7 @@ function dataIso(s){const m=String(s||'').toLowerCase().match(/(\d{1,2})\s*(?:°
  const d=String(s||'').match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/);return d?d[3]+'-'+d[2].padStart(2,'0')+'-'+d[1].padStart(2,'0'):''}
 const paeseAgg=n=>{n=String(n||'').trim().toUpperCase();if(NAZ[n])return NAZ[n];if(/O$/.test(n)&&NAZ[n.slice(0,-1)+'A'])return NAZ[n.slice(0,-1)+'A'];if(/I$/.test(n)&&NAZ[n.slice(0,-1)+'A'])return NAZ[n.slice(0,-1)+'A'];
  const c=Object.values(NAZ).find(v=>nrm(v)===nrm(n));return c||(n?n.charAt(0)+n.slice(1).toLowerCase():'')};
+const areaDaNome=n=>{const s=nrm(n);return /ITALIAN|COMUNICAZ|ARTE|LETTER|LEGGERE/.test(s)?'Competenze alfabetiche funzionali - Comunicazione':/INGLES|LINGUA|SPAGNOL|FRANCES|TEDESC|LV8/.test(s)?'Competenza linguistica':/STORIA|GEOGRAF|GEOSTOR|ECONOM|CITTADIN|DIRITTO/.test(s)?'Competenze storico-geografico-giuridiche ed economiche':/MATEMAT|SCIENZ|FISICA|CHIMICA/.test(s)?'Competenze matematiche, scientifiche e tecnologiche':/INFORMATICADIBASE|^INFORMATICA$|DIGITAL/.test(s)?'Competenza digitale':'Competenze tecnico-professionali'};
 const AREA_H=[[/ALFABETIC/,'Competenze alfabetiche funzionali - Comunicazione'],[/LINGUISTIC/,'Competenza linguistica'],[/STORIC|CITTADINANZA/,'Competenze storico-geografico-giuridiche ed economiche'],[/MATEMATIC/,'Competenze matematiche, scientifiche e tecnologiche'],[/RICORSIV|TECNIC/,'Competenze tecnico-professionali'],[/DIGITAL/,'Competenza digitale']];
 function leggiTabelle(xml){
  const doc=new DOMParser().parseFromString(xml,'application/xml');
@@ -670,16 +671,20 @@ function leggiPianoWord(xml){
  const afM=flat.match(/A\.\s*F\.\s*(\d{4})\s*\/\s*(\d{2,4})/);const af0=afM?+afM[1]:0;
  const Y={};const yr=y=>Y[y]||(Y[y]={classe:{tot:'',m:'',f:'',dis:'',dsa:'',soc:'',str:'',paesi:'',prec:'',nuovi:'',dicui:'',dicui2:'',rip:''},date:{inizio:'',fine:''},mat:[],flex:[],stage:'',_p:[]});
  let cols=null; /* centri x delle colonne 1°/2°/3° anno */
- const hdr=row=>{const h=row.filter(c=>/^(\([123]\)|[123]\s*°\s*ANNO)$/i.test(c.t.trim()));return h.length>=2?h.map(c=>c.x):null};
+ const hdr=row=>{const h=row.filter(c=>/^(\(\s*[123]\s*\)|[123]\s*[°^ªo]?\s*ANNO|ANNO\s*[123]|(I|II|III)\s*ANNO|(PRIMO|SECONDO|TERZO)(\s*ANNO)?|[123]\s*[°^ª]|(I|II|III)\s*ANNUALIT[AÀ]|[123]\s*[°^ª]?\s*ANNUALIT[AÀ])$/i.test(c.t.trim()));return h.length>=2?h.map(c=>c.x):null};
  const anno=c=>{if(!cols)return 0;let b=0,d=1e12;cols.forEach((x,i)=>{const k=Math.abs(x-c.x);if(k<d){d=k;b=i+1}});return b};
  let pos=false; /* tabella senza intestazione degli anni: le colonne dopo l'etichetta sono 1°, 2°, 3° anno nell'ordine */
- const cells=row=>row.slice(1).filter(c=>c.x>row[0].x).map((c,i)=>({y:pos?i+1:anno(c),v:c.t.trim()})).filter(c=>c.y&&c.y<=3&&c.v!==''&&c.v!=='/');
+ const cells=row=>{const cs=row.slice(1).filter(c=>c.x>row[0].x);return cs.map((c,i)=>({y:pos?(cs.length===1&&N?N:i+1):anno(c),v:c.t.trim()})).filter(c=>c.y&&c.y<=3&&c.v!==''&&c.v!=='/')};
  /* le intestazioni degli anni: prima quelle della tabella delle ore, che valgono anche per il gruppo classe se non ne ha */
  for(const t of T)for(const r of t){const h=hdr(r);if(h&&!cols)cols=h}
  let sez='',area='',inOre=false;
  for(const t of T){let own=null;for(const r of t){const h=hdr(r);if(h){own=h;break}}const keep=cols;if(own)cols=own;
   pos=!own&&t.some(r=>r.length&&/TOTALE ALLIEVI/i.test(r[0].t));
-  if(own&&t.some(r=>r.some(c=>/ARTICOLAZIONE ORARIA/i.test(c.t))))inOre=true;
+  const isMonte=t.some(r=>r.length&&/^(MONTE ORE TOTALE|INIZIO CORSO)/i.test(r[0].t.trim()));
+  const hasArt=t.some(r=>r.some(c=>/ARTICOLAZIONE ORARIA|AREE\s*\/\s*DISCIPLINE/i.test(c.t)));
+  const isGc=t.some(r=>r.length&&/TOTALE ALLIEVI/i.test(r[0].t));
+  if((own&&!isMonte&&!isGc&&t.length>4)||hasArt){if(!inOre){sez='ore';area=''}inOre=true}
+  if(inOre&&!own&&!cols&&N)pos=true;
   for(const r of t){if(!r.length)continue;const lab=r[0].t.trim(),L=lab.toUpperCase();if(hdr(r))continue;const vs=cells(r);
    if(/TOTALE ALLIEVI/.test(L)){sez='gc';vs.forEach(c=>yr(c.y).classe.tot=c.v);continue}
    if(sez==='gc'){const k=/MASCHI/.test(L)?'m':/FEMMINE/.test(L)?'f':/DISABIL/.test(L)?'dis':/DSA|BES/.test(L)?'dsa':/SERVIZI SOCIALI/.test(L)?'soc':/STRANIERI/.test(L)?'str':/ANNUALIT.*PRECEDENTE/.test(L)?'prec':/NUOVA PROVENIENZA/.test(L)?'nuovi':/SCUOLA SECONDARIA/.test(L)?'dicui':/FORMAZIONE PROF/.test(L)?'dicui2':/RIPETE/.test(L)?'rip':'';
@@ -687,12 +692,12 @@ function leggiPianoWord(xml){
     if(lab&&!/^N\./i.test(lab)&&vs.length){vs.forEach(c=>{if(+c.v)yr(c.y)._p.push(paeseAgg(lab)+' '+(+c.v))});continue}}
    if(/^INIZIO CORSO/.test(L)){vs.forEach(c=>yr(c.y).date.inizio=dataIso(c.v));continue}
    if(/^TERMINE CORSO/.test(L)){vs.forEach(c=>yr(c.y).date.fine=dataIso(c.v));continue}
-   if(inOre&&/^COMPETENZ|^AREA DELLA FLESSIBILIT/.test(L)){sez=/FLESSIBILIT/.test(L)?'fx':'ore';area=(AREA_H.find(([re])=>re.test(L))||[0,''])[1];continue}
+   if(inOre&&lab&&!/^(TOTALE|STAGE)/.test(L)&&(/^(COMPETENZ|AREA\b|ASSE\b)/.test(L)||(lab===L&&/[A-Z]{3}/.test(L)&&!vs.some(c=>c.y&&+c.v&&!/FLESSIBILIT/.test(L))))){sez=/FLESSIBILIT/.test(L)?'fx':'ore';area=(AREA_H.find(([re])=>re.test(L))||[0,''])[1];continue}
    if(inOre&&/^STAGE|PROJECT WORK/.test(L)){vs.forEach(c=>yr(c.y).stage=String(parseInt(c.v)||''));continue}
    if(/^TOTALE$/.test(L)){if(inOre){sez='';inOre=false}continue}
-   if(inOre&&(sez==='ore'||sez==='fx')&&lab&&vs.length){vs.forEach(c=>{const o=parseInt(c.v);if(!o&&c.v!=='0')return;
-     if(sez==='fx')yr(c.y).flex.push({tipo:FLEX_ST[nrm(lab)]||lab,ore:String(o)});
-     else{const cur=S.materie.find(m=>nrm(m.nome)===nrm(lab));yr(c.y).mat.push({area:cur?cur.area:area,nome:cur?cur.nome:lab,ore:String(o)})}})}}
+   if(inOre&&lab&&vs.length&&!/^(N\.|\d+(\.\d+)?$)/.test(lab)){vs.forEach(c=>{const o=parseInt(c.v);if(!o&&c.v!=='0')return;
+     if(sez==='fx'||FLEX_ST[nrm(lab)])yr(c.y).flex.push({tipo:FLEX_ST[nrm(lab)]||lab,ore:String(o)});
+     else{const cur=S.materie.find(m=>nrm(m.nome)===nrm(lab));yr(c.y).mat.push({area:cur?cur.area:(area||areaDaNome(lab)),nome:cur?cur.nome:lab,ore:String(o)})}})}}
   if(own)cols=keep}
  const out={};
  Object.keys(Y).map(Number).filter(y=>y>=1&&y<=3&&(!N||y<=N)&&(Y[y].classe.tot!==''||Y[y].mat.length)).forEach(y=>{const o=Y[y];
@@ -708,6 +713,12 @@ async function importLegacy(buf,fname){
  const next=(r.N||Math.max(...ys.map(Number)))+1;
  msg('Piano precedente letto da “'+fname+'” (Word senza dati dello strumento): '+desc+'. '+(next<=3?'Ora scegli la classe di '+['','prima','seconda','terza'][next]+': questi dati finiscono nelle colonne degli anni precedenti.':'')+' Controlla i numeri nel Word esportato.');
  return true}
+/* se dal menu si sceglie la classe dell'annualità successiva (es. da 2G a 3G) dopo aver aperto un piano,
+   l'anno aperto viene conservato come anno precedente, come con "Crea anno successivo" (fase di cattura: prima di applyClass) */
+document.addEventListener('change',e=>{if(!(e.target.dataset&&e.target.dataset.s==='cls'))return;
+ const yi=yIdx(),ny=+String(e.target.value||'')[0]||0;
+ if(yi&&ny===yi+1&&yi<3&&(S.materie.some(m=>+m.ore)||S.classe.tot!=='')){S.hist=S.hist||{};S.hist[yi]=snapCur();
+  const a=String(S.head.af||'');S.head.af=typeof nextAf==='function'?nextAf(a):a}},true);
 /* anno formativo in automatico (es. 2026/2027) se è vuoto */
 const afDefault=()=>{const y=+DB.AFY||new Date().getFullYear();return y+'/'+(y+1)};
 /* campi da compilare a mano: al cambio classe si svuotano e restano rossi finché sono vuoti */
