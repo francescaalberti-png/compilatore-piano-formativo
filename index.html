@@ -705,13 +705,38 @@ function leggiPianoWord(xml){
   c.paesi=o._p.join('\n');const a=af0&&N?af0-(N-y):0;
   out[y]={af:a?a+'/'+(a+1):'',ann:ROM[y],cls:'',cod:'',sez:'',off:'',classe:c,date:o.date,stage:y===1?String(DB.AP):o.stage,ap:y===1?1:0,mat:o.mat,flex:o.flex}});
  return {ann,N,out}}
+/* abbinamento "di buon senso" dei nomi delle materie: Italiano = Lingua italiana, Inglese = Lingua inglese,
+   Cittadinanza = Cittadinanza attiva, Informatica = Informatica di base - AI, Storia + Geografia → Geostoria ... */
+const STOPW=new Set(['LINGUA','DI','DEL','DELLA','DELLO','DELL','DEI','DEGLI','E','ED','LA','IL','LO','LE','I','GLI','A','AL','ALLA','PER','CON','IN','LAB','LABORATORIO','BASE','AI','ELEMENTI','CULTURA','TRADIZIONI']);
+const tok=s=>String(s||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/['’]/g,' ').split(/[^A-Z0-9]+/).filter(w=>w&&!STOPW.has(w)).map(w=>w.slice(0,6));
+const SINON={GEOSTO:['STORIA','GEOGRA'],ARTE:['STORIA ARTE','ARTE'],INFORM:['INFORM']};
+function abbina(nome,cands){const a=tok(nome);if(!a.length)return null;const A=new Set(a);
+ let c=cands.find(x=>nrm(x)===nrm(nome));if(c)return c;
+ c=cands.filter(x=>{const b=tok(x);return b.length===a.length&&b.every(w=>A.has(w))});if(c.length===1)return c[0];
+ /* Storia o Geografia nel piano vecchio → Geostoria, se nell'anno corrente c'è Geostoria */
+ if(A.has('STORIA')&&A.size===1||A.has('GEOGRA')){const g=cands.find(x=>tok(x).includes('GEOSTO'));if(g)return g}
+ const sub=cands.filter(x=>{const b=new Set(tok(x));return b.size&&([...A].every(w=>b.has(w))||[...b].every(w=>A.has(w)))});if(sub.length===1)return sub[0];
+ return null}
+function riallineaHist(){
+ if(!S.hist)return '';const nomiM=S.materie.filter(m=>m.nome).map(m=>m.nome),nomiF=S.flex.filter(f=>f.tipo).map(f=>f.tipo);
+ const unite=new Set(),dubbi=new Set(),areeOk=new Set(['Competenze alfabetiche funzionali - Comunicazione','Competenza linguistica','Competenze storico-geografico-giuridiche ed economiche','Competenze matematiche, scientifiche e tecnologiche','Competenze tecnico-professionali','Competenza digitale',...S.materie.map(m=>m.area)]);
+ Object.values(S.hist).forEach(h=>{if(!h||!h.mat)return;
+  const mm=new Map();h.mat.forEach(m=>{const t=abbina(m.nome,nomiM);const cur=t&&S.materie.find(x=>x.nome===t);
+   const k=t||m.nome;if(t&&nrm(t)!==nrm(m.nome))unite.add(m.nome+' → '+t);if(!t)dubbi.add(m.nome);
+   let ar=cur?cur.area:m.area;if(!cur&&!areeOk.has(ar))ar=(AREA_H.find(([re])=>re.test(String(ar||'').toUpperCase()))||[0,''])[1]||areaDaNome(m.nome);
+   const o=mm.get(k);if(o)o.ore=String((+o.ore||0)+(+m.ore||0));else mm.set(k,{area:ar,nome:k,ore:m.ore})});
+  h.mat=[...mm.values()];
+  const fm=new Map();(h.flex||[]).forEach(f=>{const t=abbina(f.tipo,nomiF)||f.tipo;if(nrm(t)!==nrm(f.tipo))unite.add(f.tipo+' → '+t);const o=fm.get(t);if(o)o.ore=String((+o.ore||0)+(+f.ore||0));else fm.set(t,{tipo:t,ore:f.ore})});
+  h.flex=[...fm.values()]});
+ save();
+ return (unite.size?' Materie unite: '+[...unite].join('; ')+'.':'')+(dubbi.size?' Da controllare (non trovate tra le materie di quest’anno, restano su righe proprie): '+[...dubbi].join(', ')+'.':'')}
 async function importLegacy(buf,fname){
  const xml=await docxXml(buf,'word/document.xml');if(!xml)return false;
  const r=leggiPianoWord(xml);const ys=Object.keys(r.out);if(!ys.length)return false;
- S.hist=S.hist||{};ys.forEach(y=>S.hist[y]=r.out[y]);save();render();
+ S.hist=S.hist||{};ys.forEach(y=>S.hist[y]=r.out[y]);const abb=S.sel.cls?riallineaHist():'';save();render();
  const desc=ys.map(y=>{const h=r.out[y];return ROM[y]+' anno ('+(h.af||'A.F. ?')+'): '+(h.classe.tot||'?')+' allievi, '+h.mat.length+' materie, '+snapTot(h)+' ore'}).join('; ');
  const next=(r.N||Math.max(...ys.map(Number)))+1;
- msg('Piano precedente letto da “'+fname+'” (Word senza dati dello strumento): '+desc+'. '+(next<=3?'Ora scegli la classe di '+['','prima','seconda','terza'][next]+': questi dati finiscono nelle colonne degli anni precedenti.':'')+' Controlla i numeri nel Word esportato.');
+ msg('Piano precedente letto da “'+fname+'” (Word senza dati dello strumento): '+desc+'. '+(next<=3?'Ora scegli la classe di '+['','prima','seconda','terza'][next]+': questi dati finiscono nelle colonne degli anni precedenti.':'')+''+abb+' Controlla i numeri nel Word esportato.');
  return true}
 /* se dal menu si sceglie la classe dell'annualità successiva (es. da 2G a 3G) dopo aver aperto un piano,
    l'anno aperto viene conservato come anno precedente, come con "Crea anno successivo" (fase di cattura: prima di applyClass) */
@@ -732,7 +757,7 @@ document.addEventListener('change',e=>{if(!(e.target.dataset&&e.target.dataset.s
  if(!String(S.head.af||'').trim())S.head.af=afDefault();
  S.head.area=settoreDi(S.head.rf);
  save();render();
- const t=[applyPiano(true),applyStudenti(true),applyPdd(true)].filter(Boolean);
+ const t=[applyPiano(true),applyStudenti(true),applyPdd(true),riallineaHist().trim()].filter(Boolean);
  msg([...t,'I campi in rosso vanno compilati a mano.'].join(' '))});
 /* anche alla prima apertura */
 if(!String(S.head.af||'').trim()&&S.sel.cls){S.head.af=afDefault();save();render()}else segnaVuoti();
