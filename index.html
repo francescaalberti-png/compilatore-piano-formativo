@@ -427,7 +427,7 @@ async function readDocxState(buf){
  return null}
 /* ---------- uniformità di carattere e spaziature nel Word ---------- */
 const PF_FONT='Calibri',PF_RF='<w:rFonts w:ascii="'+PF_FONT+'" w:eastAsia="'+PF_FONT+'" w:hAnsi="'+PF_FONT+'" w:cs="'+PF_FONT+'"/>';
-const fontFix=x=>x.replace(/<w:rFonts [^>]*\/>/g,m=>/Symbol|Wingdings|Webdings/i.test(m)?m:PF_RF);
+const fontFix=x=>x.replace(/<w:rFonts [^>]*\/>/g,m=>/w:(?:ascii|hAnsi)="(?:Symbol|Wingdings[^"]*|Webdings)"/i.test(m)?m:PF_RF);
 const SP_AFTER=['ind','contextualSpacing','mirrorIndents','suppressOverlap','jc','textDirection','textAlignment','textboxTightWrap','outlineLvl','divId','cnfStyle','rPr','sectPr','pPrChange'];
 function setSpacing(pPr,sp){
  let x=pPr.replace(/<w:spacing [^>]*\/>/g,'');
@@ -558,15 +558,40 @@ function boxGap(d){
   const txt=tb.replace(/<[^>]+>/g,'');if(!((tb.match(/<w:tc>/g)||[]).length<=3&&/^\s*\d+(\.\d+)?\s*[A-ZÀ-Ü]/.test(txt)&&txt.length<220))return m;
   if(/<w:t[ >]/.test(all.slice(off,all.indexOf('</w:p>',off))))return e+ps+pp.replace(/(<w:spacing [^>]*?)w:before="0"/,'$1w:before="160"');
   return m})}
+/* ---------- ultime uniformità: margini, corpo unico, giustificato ---------- */
+const PGMAR='<w:pgMar w:top="2127" w:right="1134" w:bottom="1702" w:left="1134" w:header="708" w:footer="405" w:gutter="0"/>';
+const JC_AFTER=['textDirection','textAlignment','textboxTightWrap','outlineLvl','divId','cnfStyle','rPr','sectPr','pPrChange'];
+function setJc(pp,v){let x=pp.replace(/<w:jc [^>]*\/>/g,'');const re=new RegExp('<w:('+JC_AFTER.join('|')+')[ />]');const k=x.match(re);const tag='<w:jc w:val="'+v+'"/>';
+ if(k){const i=x.indexOf(k[0]);return x.slice(0,i)+tag+x.slice(i)}return x.replace('</w:pPr>',tag+'</w:pPr>')}
+function finalFix(doc){
+ doc=doc.replace(/<w:pgMar [^>]*\/>/g,PGMAR);
+ const first=doc.indexOf('<w:pageBreakBefore/>');if(first<0)return doc;
+ let pre=doc.slice(0,first),post=doc.slice(first);
+ /* copertina: tabella area/qualifica a 12 pt */
+ const ia=pre.indexOf('Area professionale');
+ if(ia>0){const a=pre.lastIndexOf('<w:tbl>',ia),b=pre.indexOf('</w:tbl>',ia)+8;if(a>=0&&b>8){let tb=pre.slice(a,b).replace(/<w:sz w:val="\d+"\/>/g,'<w:sz w:val="24"/>').replace(/<w:szCs w:val="\d+"\/>/g,'<w:szCs w:val="24"/>');pre=pre.slice(0,a)+tb+pre.slice(b)}}
+ /* dopo la copertina: un solo corpo (10 pt), PERSONALIZZAZIONE 12 pt; giustificato per i paragrafi lunghi */
+ post=post.replace(/<w:p(?: [^>]*)?>(?:(?!<\/w:p>).)*<\/w:p>/gs,par=>{
+  const txt=par.replace(/<w:instrText[^>]*>.*?<\/w:instrText>/gs,'').replace(/<[^>]+>/g,'');
+  const pers=/PIANO FORMATIVO\s*[–-]\s*PERSONALIZZAZIONE/.test(txt);
+  if(!/<w:sz w:val="2"\/>/.test(par)||txt.trim()){
+   const v=pers?24:20;par=par.replace(/<w:sz w:val="\d+"\/>/g,'<w:sz w:val="'+v+'"/>').replace(/<w:szCs w:val="\d+"\/>/g,'<w:szCs w:val="'+v+'"/>');
+   if(pers&&!/<w:b\/>/.test(par))par=par.replace(/(<w:rPr>(?:<w:rStyle [^>]*\/>)?(?:<w:rFonts [^>]*\/>)?)(?!<w:b\/>)/g,'$1<w:b/>')}
+  if(txt.trim().length>120){const m=par.match(/^<w:p(?: [^>]*)?>(<w:pPr>(?:(?!<\/w:pPr>).)*<\/w:pPr>)?/s);
+   if(m){const pp=m[1]||'<w:pPr></w:pPr>';par=par.slice(0,m[0].length-(m[1]||'').length)+setJc(pp,'both')+par.slice(m[0].length)}}
+  return par});
+ return pre+post}
 function makeDocx(){
  const iv=(S.head.annualita||'').trim()==='IV',P=iv?TPL:TPL3;
- const doc=fontFix(widthFix(P.head+boxGap(sizeFix(innerKeep(tableFix(breakFix(spacingFix(iv?buildBodyXml():buildBodyXml3()))))))+P.sect)+P.tail);
+const doc=fontFix(finalFix(widthFix(P.head+boxGap(sizeFix(innerKeep(tableFix(breakFix(spacingFix(iv?buildBodyXml():buildBodyXml3()))))))+P.sect))+P.tail);
  const state='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><pf:state xmlns:pf="urn:piano-formativo:1">'+btoa(unescape(encodeURIComponent(JSON.stringify(S))))+'</pf:state>';
  const files=[['[Content_Types].xml',b64(P.parts['[Content_Types].xml'])]];
  for(const [n,d] of Object.entries(P.parts)){if(n==='[Content_Types].xml')continue;let data=b64(d);
   if(n==='docProps/core.xml')data=new TextEncoder().encode(new TextDecoder().decode(data).replace(/<dc:creator>[^<]*<\/dc:creator>/,'<dc:creator>Piano Formativo</dc:creator>').replace(/<cp:lastModifiedBy>[^<]*<\/cp:lastModifiedBy>/,'<cp:lastModifiedBy></cp:lastModifiedBy>').replace(/(<dcterms:modified[^>]*>)[^<]*/,(m,a)=>a+new Date().toISOString().replace(/\.\d+Z$/,'Z')));
   if(n==='word/_rels/document.xml.rels')data=new TextEncoder().encode(new TextDecoder().decode(data).replace('</Relationships>','<Relationship Id="rIdPF1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../customXml/pfstate.xml"/></Relationships>'));
   if(/^word\/(styles|header\d+|footer\d+|numbering)\.xml$/.test(n))data=new TextEncoder().encode(fontFix(new TextDecoder().decode(data)));
+  if(/^word\/footer\d+\.xml$/.test(n))data=new TextEncoder().encode(new TextDecoder().decode(data).replace(/<w:sz w:val="\d+"\/>/g,'<w:sz w:val="16"/>').replace(/<w:szCs w:val="\d+"\/>/g,'<w:szCs w:val="16"/>'));
+  if(n==='word/numbering.xml')data=new TextEncoder().encode(new TextDecoder().decode(data).replace(/<w:lvlText w:val="[●\uf0b7]"\/>/g,'<w:lvlText w:val="•"/>').replace(/<w:lvlText w:val="\uf0a7"\/>/g,'<w:lvlText w:val="▪"/>').replace(/<w:rFonts [^>]*\/>/g,PF_RF));
   if(n==='word/theme/theme1.xml')data=new TextEncoder().encode(new TextDecoder().decode(data).replace(/(<a:(?:major|minor)Font><a:latin typeface=")[^"]*/g,'$1'+PF_FONT));
   files.push([n,data])}
  files.push(['word/document.xml',doc]);files.push(['customXml/pfstate.xml',state]);return zip(files)}
