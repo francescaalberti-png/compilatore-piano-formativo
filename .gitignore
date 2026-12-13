@@ -1,0 +1,4 @@
+# Dati reali: non vanno nel repository
+*.docx
+*.json
+~$*
