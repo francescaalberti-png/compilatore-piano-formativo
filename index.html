@@ -328,6 +328,7 @@ function buildBodyXml(){
  const tecn=S.comp.filter(k=>k.g!=='Di base'),base=S.comp.filter(k=>k.g==='Di base');
  const c31=tecn.filter(k=>k.std&&!/^TEC\d/.test(k.cod||'')),c33=tecn.filter(k=>!k.std||/^TEC\d/.test(k.cod||''));
  const grp=[],seen={};S.materie.filter(m=>m.nome).forEach(m=>{const a=m.area||'';if(!(a in seen)){seen[a]=[];grp.push(a)}seen[a].push(m)});
+ const isAP4=m=>/^\s*A\.?\s*P\.?(\s|–|-|$)/i.test(m.nome||'');grp.forEach(a=>{seen[a]=[...seen[a].filter(m=>!isAP4(m)),...seen[a].filter(isAP4)]});
  let r29=grp.map(a=>sub(T.ROW_G,{G:AREAW[a]||a.toUpperCase()})+seen[a].map(m=>sub(T.ROW_S,{SN:m.nome,SH:v(m.ore)})).join('')).join('');
  const fx=S.flex.filter(f=>f.tipo);
  if(fx.length)r29+=sub(T.ROW_G,{G:'FLESSIBILITÀ'})+fx.map(f=>sub(T.ROW_S,{SN:f.tipo,SH:v(f.ore)})).join('');
@@ -378,6 +379,7 @@ function buildBodyXml3(){
  const gl=m=>/^cittadinanza/i.test(m.nome)?'COMPETENZE DI CITTADINANZA':/^sicurezza/i.test(m.nome)?'COMPETENZE TECNICHE RICORSIVE':(AREAW3[m.area]||(m.area||'ALTRO').toUpperCase());
  const dig=sj.filter(m=>m.area==='Competenza digitale'),oth=sj.filter(m=>m.area!=='Competenza digitale');
  const gs={};oth.forEach(m=>{(gs[gl(m)]=gs[gl(m)]||[]).push(m)});
+ const isAP=m=>/^\s*A\.?\s*P\.?(\s|–|-|$)/i.test(m.nome||'');Object.keys(gs).forEach(g=>{gs[g]=[...gs[g].filter(m=>!isAP(m)),...gs[g].filter(isAP)]});
  const gk=[...ORD3.filter(g=>gs[g]),...Object.keys(gs).filter(g=>!ORD3.includes(g))];
  const rowS=(nm,hh)=>sub(T.ROW_S,{SN:nm,S1:cell(1,hh[1]),S2:cell(2,hh[2]),S3:cell(3,hh[3])});
  let r29=gk.map(g=>sub(T.ROW_G,{G:g})+gs[g].map(m=>rowS(m.nome,m.h)).join('')).join('');
